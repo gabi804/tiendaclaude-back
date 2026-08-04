@@ -1,13 +1,26 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import * as fs from 'fs';
+import * as path from 'path';
+import { randomUUID } from 'crypto';
+import sharp from 'sharp';
 import { Banner } from './entities/banner.entity';
 import { CreateBannerDto } from './dto/create-banner.dto';
 import { UpdateBannerDto } from './dto/update-banner.dto';
 
+const UPLOAD_DIR = path.join(process.cwd(), 'uploads', 'banners');
+// Los banners son imágenes anchas de hero, permitimos más resolución que las de producto.
+const MAX_WIDTH = 1920;
+const WEBP_QUALITY = 82;
+
 @Injectable()
 export class BannersService {
-  constructor(@InjectRepository(Banner) private bannersRepo: Repository<Banner>) {}
+  constructor(@InjectRepository(Banner) private bannersRepo: Repository<Banner>) {
+    if (!fs.existsSync(UPLOAD_DIR)) {
+      fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    }
+  }
 
   findActive(): Promise<Banner[]> {
     return this.bannersRepo.find({
@@ -48,5 +61,18 @@ export class BannersService {
     const banner = await this.bannersRepo.findOne({ where: { id } });
     if (!banner) throw new NotFoundException('Banner no encontrado');
     await this.bannersRepo.remove(banner);
+  }
+
+  /** Sube y optimiza una imagen de banner, devuelve la URL relativa para usar como imageUrl. */
+  async uploadImage(fileBuffer: Buffer): Promise<{ url: string }> {
+    const filename = `${randomUUID()}.webp`;
+    const fullPath = path.join(UPLOAD_DIR, filename);
+
+    await sharp(fileBuffer)
+      .resize({ width: MAX_WIDTH, withoutEnlargement: true })
+      .webp({ quality: WEBP_QUALITY })
+      .toFile(fullPath);
+
+    return { url: `/uploads/banners/${filename}` };
   }
 }

@@ -27,7 +27,7 @@ export class AuthService {
     private emailsService: EmailsService,
     @InjectRepository(RefreshToken)
     private refreshTokenRepo: Repository<RefreshToken>,
-  ) {}
+  ) { }
 
   async register(dto: RegisterDto): Promise<{ user: User; tokens: AuthTokens }> {
     const passwordHash = await bcrypt.hash(dto.password, SALT_ROUNDS);
@@ -152,6 +152,13 @@ export class AuthService {
     // Al resetear la contraseña, revocamos todas las sesiones activas por seguridad
     // (si alguien más tenía acceso a la cuenta, esto lo saca).
     await this.refreshTokenRepo.update({ user: { id: user.id }, revoked: false }, { revoked: true });
+  }
+  /**
+     * Uso interno: lo usa OrdersService para loguear automáticamente a un
+     * comprador invitado justo después de crearle una cuenta liviana en el checkout.
+     */
+  async issueTokensForUser(user: User): Promise<AuthTokens> {
+    return this.issueTokens(user);
   }
 
   private async issueTokens(user: User): Promise<AuthTokens> {

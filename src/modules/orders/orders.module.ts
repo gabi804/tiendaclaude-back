@@ -11,6 +11,7 @@ import { CouponsModule } from '../coupons/coupons.module';
 import { UsersModule } from '../users/users.module';
 import { EmailsModule } from '../emails/emails.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     UsersModule,
     EmailsModule,
     NotificationsModule,
+    AuthModule,
   ],
   controllers: [OrdersController],
   providers: [OrdersService],

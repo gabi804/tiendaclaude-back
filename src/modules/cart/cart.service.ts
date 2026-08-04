@@ -27,7 +27,7 @@ export class CartService {
     @InjectRepository(CartItem) private itemsRepo: Repository<CartItem>,
     @InjectRepository(ProductVariant) private variantsRepo: Repository<ProductVariant>,
     private couponsService: CouponsService,
-  ) {}
+  ) { }
 
   /**
    * Genera un session token nuevo para un invitado que todavía no tiene carrito.
@@ -238,9 +238,21 @@ export class CartService {
     }, 0);
   }
 
-  private cartRelations() {
+  /*private cartRelations() {
     return {
       items: { variant: { product: true } },
+      appliedCoupon: true,
+    } as const;
+  }*/
+  private cartRelations() {
+    return {
+      items: {
+        variant: {
+          product: {
+            images: true,
+          },
+        },
+      },
       appliedCoupon: true,
     } as const;
   }

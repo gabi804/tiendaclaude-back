@@ -46,4 +46,9 @@ export default () => ({
     pass: process.env.SMTP_PASS,
     fromAddress: process.env.SMTP_FROM || 'no-reply@ecommerce.local',
   },
+
+  telegram: {
+    botToken: process.env.TELEGRAM_BOT_TOKEN,
+    chatId: process.env.TELEGRAM_CHAT_ID,
+  },
 });

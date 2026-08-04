@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OrdersService } from './orders.service';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -10,17 +10,27 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RoleName } from '../users/entities/role.entity';
 import { User } from '../users/entities/user.entity';
+import { CreateGuestOrderDto } from './dto/create-guest-order.dto';
 
 @ApiTags('orders')
 @Controller('orders')
 @UseGuards(JwtAuthGuard)
 export class OrdersController {
-  constructor(private ordersService: OrdersService) {}
+  constructor(private ordersService: OrdersService) { }
 
   @Post()
   @ApiOperation({ summary: 'Crear pedido a partir del carrito actual (checkout)' })
   create(@CurrentUser() user: User, @Body() dto: CreateOrderDto) {
     return this.ordersService.createFromCart(user.id, dto);
+  }
+
+  @Post('guest')
+  @ApiOperation({ summary: 'Checkout sin registro previo (crea una cuenta liviana y loguea automáticamente)' })
+  createGuest(
+    @Headers('x-session-token') sessionToken: string,
+    @Body() dto: CreateGuestOrderDto,
+  ) {
+    return this.ordersService.createGuestOrder(sessionToken, dto);
   }
 
   @Get()

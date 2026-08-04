@@ -14,6 +14,9 @@ import { NotificationType } from '../notifications/entities/notification.entity'
 import { CreateOrderDto } from './dto/create-order.dto';
 import { QueryOrdersDto } from './dto/query-orders.dto';
 import { PaginatedResult } from '../../common/interfaces/paginated-result.interface';
+import { AuthService, AuthTokens } from '../auth/auth.service';
+import { User } from '../users/entities/user.entity';
+import { CreateGuestOrderDto } from './dto/create-guest-order.dto';
 
 // Tarifas planas de envío. En una siguiente iteración esto puede resolverse
 // dinámicamente contra un módulo de Shipping / API de un correo (ej. Andreani, Correo Argentino).
@@ -34,6 +37,7 @@ export class OrdersService {
     private usersService: UsersService,
     private emailsService: EmailsService,
     private notificationsService: NotificationsService,
+    private authService: AuthService,
   ) {}
 
   async createFromCart(userId: string, dto: CreateOrderDto): Promise<Order> {
@@ -106,6 +110,49 @@ export class OrdersService {
     }
 
     return savedOrder;
+  }
+
+  /**
+   * Checkout sin registro previo: crea (o reutiliza) una cuenta liviana con
+   * los datos del comprador, le agrega la dirección dada, fusiona el carrito
+   * de invitado a esa cuenta, y reutiliza createFromCart para el resto del
+   * flujo (validación de stock, snapshot, descuento de stock, emails, etc).
+   * Devuelve el pedido + tokens para loguear automáticamente al comprador.
+   */
+  async createGuestOrder(
+    sessionToken: string,
+    dto: CreateGuestOrderDto,
+  ): Promise<{ order: Order; user: User; tokens: AuthTokens }> {
+    if (!sessionToken) {
+      throw new BadRequestException('Falta identificar el carrito de invitado');
+    }
+
+    const user = await this.usersService.findOrCreateGuest({
+      name: dto.name,
+      email: dto.email,
+      phone: dto.phone,
+    });
+
+    const address = await this.usersService.addAddress(user.id, {
+      street: dto.street,
+      number: dto.number,
+      floorApt: dto.floorApt,
+      city: dto.city,
+      province: dto.province,
+      postalCode: dto.postalCode,
+      isDefault: true,
+    });
+
+    await this.cartService.mergeGuestCartIntoUser(user.id, sessionToken);
+
+    const order = await this.createFromCart(user.id, {
+      addressId: address.id,
+      shippingMethod: dto.shippingMethod,
+    });
+
+    const tokens = await this.authService.issueTokensForUser(user);
+
+    return { order, user, tokens };
   }
 
   async findMine(userId: string, query: QueryOrdersDto): Promise<PaginatedResult<Order>> {

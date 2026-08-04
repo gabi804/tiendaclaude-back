@@ -8,8 +8,9 @@ export class CreateBannerDto {
   @MaxLength(150)
   title?: string;
 
-  @ApiProperty()
-  @IsUrl()
+  @ApiProperty({ description: 'URL externa o ruta devuelta por /banners/upload (ej. /uploads/banners/xxx.webp)' })
+  @IsString()
+  @MaxLength(500)
   imageUrl!: string;
 
   @ApiProperty({ required: false })

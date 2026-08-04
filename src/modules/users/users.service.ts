@@ -11,6 +11,7 @@ import { CreateAddressDto } from './dto/create-address.dto';
 import { UpdateAddressDto } from './dto/update-address.dto';
 import { UpdateUserAdminDto } from './dto/update-user-admin.dto';
 import { PaginatedResult } from '../../common/interfaces/paginated-result.interface';
+import { randomBytes } from 'crypto';
 
 const SALT_ROUNDS = 12;
 
@@ -55,6 +56,28 @@ export class UsersService {
     });
 
     return this.usersRepo.save(user);
+  }
+
+  /**
+   * Usado por el checkout de invitado: si ya existe una cuenta con ese email,
+   * el pedido se asocia a esa cuenta existente (no se pisa nada de ella). Si no
+   * existe, se crea una cuenta "liviana" con una contraseña aleatoria que nadie
+   * conoce todavía — el comprador puede definir una propia más adelante usando
+   * "Olvidé mi contraseña" con ese mismo email.
+   */
+  async findOrCreateGuest(data: { name: string; email: string; phone?: string }): Promise<User> {
+    const existing = await this.findByEmail(data.email);
+    if (existing) return existing;
+
+    const randomPassword = randomBytes(32).toString('hex');
+    const passwordHash = await bcrypt.hash(randomPassword, SALT_ROUNDS);
+
+    return this.createCustomer({
+      name: data.name,
+      email: data.email,
+      passwordHash,
+      phone: data.phone,
+    });
   }
 
   // ---------- Perfil propio ----------
