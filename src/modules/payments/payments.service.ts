@@ -157,6 +157,8 @@ export class PaymentsService {
       });
     }
 
+    const previousPaymentStatus = payment.status;
+
     payment.status = MP_STATUS_TO_PAYMENT_STATUS[mpStatus] ?? PaymentStatus.PENDING;
     payment.amount = mpPayment.transaction_amount ?? order.total;
     payment.rawPayload = mpPayment as unknown as Record<string, unknown>;
@@ -165,6 +167,51 @@ export class PaymentsService {
     const newOrderStatus = MP_STATUS_TO_ORDER_STATUS[mpStatus];
     if (newOrderStatus && newOrderStatus !== order.status) {
       await this.ordersService.updateStatus(order.id, newOrderStatus);
+    }
+
+    // 🚀 ACA AGREGAMOS: Notificación por Telegram solo cuando el pago se aprueba por primera vez
+    if (mpStatus === 'approved' && previousPaymentStatus !== PaymentStatus.APPROVED) {
+      const message = 
+        `🎉 <b>¡NUEVA VENTA APROBADA!</b>\n\n` +
+        `📦 <b>Pedido #:</b> <code>${order.id}</code>\n` +
+        `💵 <b>Monto:</b> $${payment.amount}\n` +
+        `💳 <b>Método:</b> ${mpPayment.payment_method_id?.toUpperCase() ?? 'Mercado Pago'}\n` +
+        `👤 <b>Cliente ID:</b> <code>${order.user?.id ?? 'N/A'}</code>`;
+
+      await this.sendTelegramNotification(message);
+    }
+  }
+
+  // 📩 Método privado para llamar a la API de Telegram Bot
+  private async sendTelegramNotification(message: string): Promise<void> {
+    const token = this.configService.get<string>('TELEGRAM_BOT_TOKEN');
+    const chatId = this.configService.get<string>('TELEGRAM_CHAT_ID');
+
+    if (!token || !chatId) {
+      this.logger.warn('⚠️ No se enviaron alertas de Telegram: Faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID en la configuración.');
+      return;
+    }
+
+    try {
+      const url = `https://api.telegram.org/bot${token}/sendMessage`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: message,
+          parse_mode: 'HTML',
+        }),
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        this.logger.error(`❌ Falló respuesta de Telegram API: ${errText}`);
+      } else {
+        this.logger.log('✅ Mensaje enviado a Telegram con éxito');
+      }
+    } catch (error: any) {
+      this.logger.error(`❌ Error enviando mensaje a Telegram: ${error.message}`);
     }
   }
 }

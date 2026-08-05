@@ -38,7 +38,7 @@ export class OrdersService {
     private emailsService: EmailsService,
     private notificationsService: NotificationsService,
     private authService: AuthService,
-  ) {}
+  ) { }
 
   async createFromCart(userId: string, dto: CreateOrderDto): Promise<Order> {
     const address = await this.addressesRepo.findOne({
@@ -247,7 +247,18 @@ export class OrdersService {
 
   /** Usado internamente por PaymentsService al procesar el webhook de Mercado Pago. */
   async findByIdRaw(orderId: string): Promise<Order | null> {
-    return this.ordersRepo.findOne({ where: { id: orderId } });
+    return this.ordersRepo.findOne({
+      where: { id: orderId },
+      relations: {
+        user: true,
+        address: true,
+        items: {
+          variant: {
+            product: true,
+          },
+        },
+      },
+    });
   }
 
   /**
