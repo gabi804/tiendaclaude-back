@@ -34,7 +34,7 @@ export class TelegramService {
       .join('\n');
 
     const message = [
-      '🛒 *Nueva venta*',
+      '🛒 *Nuevo pedido* (pendiente de pago)',
       '',
       `*Pedido:* ${order.orderNumber}`,
       `*Total:* $${Number(order.total).toFixed(2)}`,
@@ -49,6 +49,18 @@ export class TelegramService {
     ]
       .filter(Boolean)
       .join('\n');
+
+    await this.send(message);
+  }
+
+  /** Se dispara cuando el webhook de Mercado Pago confirma que el pago se aprobó (plata ya en la cuenta). */
+  async sendPaymentApprovedNotification(order: Order): Promise<void> {
+    const message = [
+      '✅ *Pago aprobado*',
+      '',
+      `*Pedido:* ${order.orderNumber}`,
+      `*Total:* $${Number(order.total).toFixed(2)}`,
+    ].join('\n');
 
     await this.send(message);
   }

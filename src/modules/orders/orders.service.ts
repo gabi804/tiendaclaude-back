@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { LessThan, Repository } from 'typeorm';
 import { Order, OrderStatus, ShippingMethod } from './entities/order.entity';
 import { OrderItem } from './entities/order-item.entity';
 import { Address } from '../users/entities/address.entity';
@@ -10,23 +11,29 @@ import { CouponsService } from '../coupons/coupons.service';
 import { UsersService } from '../users/users.service';
 import { EmailsService } from '../emails/emails.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { NotificationType } from '../notifications/entities/notification.entity';
-import { CreateOrderDto } from './dto/create-order.dto';
-import { QueryOrdersDto } from './dto/query-orders.dto';
-import { PaginatedResult } from '../../common/interfaces/paginated-result.interface';
+import { TelegramService } from '../notifications/telegram.service';
 import { AuthService, AuthTokens } from '../auth/auth.service';
 import { User } from '../users/entities/user.entity';
+import { NotificationType } from '../notifications/entities/notification.entity';
+import { CreateOrderDto } from './dto/create-order.dto';
 import { CreateGuestOrderDto } from './dto/create-guest-order.dto';
+import { QueryOrdersDto } from './dto/query-orders.dto';
+import { PaginatedResult } from '../../common/interfaces/paginated-result.interface';
 
 // Tarifas planas de envío. En una siguiente iteración esto puede resolverse
 // dinámicamente contra un módulo de Shipping / API de un correo (ej. Andreani, Correo Argentino).
 const SHIPPING_RATES: Record<ShippingMethod, number> = {
-  [ShippingMethod.STANDARD]: 0,
-  [ShippingMethod.EXPRESS]: 0,
+  [ShippingMethod.STANDARD]: 2500,
+  [ShippingMethod.EXPRESS]: 5500,
 };
+
+// Minutos que un pedido puede quedar "pending" antes de considerarse abandonado.
+const ORDER_EXPIRATION_MINUTES = 60;
 
 @Injectable()
 export class OrdersService {
+  private readonly logger = new Logger(OrdersService.name);
+
   constructor(
     @InjectRepository(Order) private ordersRepo: Repository<Order>,
     @InjectRepository(OrderItem) private orderItemsRepo: Repository<OrderItem>,
@@ -37,8 +44,9 @@ export class OrdersService {
     private usersService: UsersService,
     private emailsService: EmailsService,
     private notificationsService: NotificationsService,
+    private telegramService: TelegramService,
     private authService: AuthService,
-  ) { }
+  ) {}
 
   async createFromCart(userId: string, dto: CreateOrderDto): Promise<Order> {
     const address = await this.addressesRepo.findOne({
@@ -93,7 +101,7 @@ export class OrdersService {
 
     // Reservamos stock inmediatamente al crear el pedido (no al confirmarse el pago),
     // para no vender de más mientras el pago está pendiente. Si el pago se rechaza
-    // o el pedido se cancela, el stock se devuelve (ver PaymentsService/cancel).
+    // o el pedido se cancela, el stock se devuelve (ver OrdersService.updateStatus).
     for (const item of cart.items) {
       await this.variantsRepo.decrement({ id: item.variant.id }, 'stock', item.quantity);
     }
@@ -106,7 +114,22 @@ export class OrdersService {
 
     const user = await this.usersService.findById(userId);
     if (user) {
-      await this.emailsService.sendOrderConfirmation(savedOrder, user.email);
+      // No usamos "await" acá a propósito: si el email o Telegram tardan (ej. SMTP
+      // mal configurado, timeout de red), NO queremos que el comprador espere esos
+      // segundos/minutos para ver la confirmación de su pedido. Corren en paralelo,
+      // sin bloquear la respuesta.
+      this.emailsService
+        .sendOrderConfirmation(savedOrder, user.email)
+        .catch((err) => console.error('Error enviando email de confirmación:', err));
+
+      this.telegramService
+        .sendNewOrderNotification({
+          order: savedOrder,
+          buyerName: user.name,
+          buyerPhone: user.phone,
+          buyerEmail: user.email,
+        })
+        .catch((err) => console.error('Error enviando notificación de Telegram:', err));
     }
 
     return savedOrder;
@@ -183,13 +206,38 @@ export class OrdersService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
 
-    const [data, total] = await this.ordersRepo.findAndCount({
-      where: query.status ? { status: query.status } : {},
-      relations: { items: true, user: true, payments: true },
-      order: { createdAt: 'DESC' },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
+    const qb = this.ordersRepo
+      .createQueryBuilder('order')
+      .leftJoinAndSelect('order.items', 'items')
+      .leftJoinAndSelect('order.user', 'user')
+      .leftJoinAndSelect('order.payments', 'payments')
+      .orderBy('order.createdAt', 'DESC');
+
+    if (query.status) {
+      qb.andWhere('order.status = :status', { status: query.status });
+    }
+
+    if (query.search) {
+      qb.andWhere(
+        '(order.orderNumber LIKE :search OR user.name LIKE :search OR user.email LIKE :search)',
+        { search: `%${query.search}%` },
+      );
+    }
+
+    if (query.dateFrom) {
+      qb.andWhere('order.createdAt >= :dateFrom', { dateFrom: new Date(query.dateFrom) });
+    }
+
+    if (query.dateTo) {
+      // Incluimos el día completo de "hasta" (23:59:59), no solo la medianoche.
+      const endOfDay = new Date(query.dateTo);
+      endOfDay.setHours(23, 59, 59, 999);
+      qb.andWhere('order.createdAt <= :dateTo', { dateTo: endOfDay });
+    }
+
+    qb.skip((page - 1) * limit).take(limit);
+
+    const [data, total] = await qb.getManyAndCount();
 
     return { data, meta: { page, limit, total, totalPages: Math.ceil(total / limit) } };
   }
@@ -239,7 +287,14 @@ export class OrdersService {
         `Pedido ${order.orderNumber} actualizado`,
         `Tu pedido ahora está: ${status}`,
       );
-      await this.emailsService.sendOrderStatusChange(savedOrder, order.user.email);
+      // Igual que arriba: no bloqueamos el cambio de estado esperando el email.
+      this.emailsService
+        .sendOrderStatusChange(savedOrder, order.user.email)
+        .catch((err) => console.error('Error enviando email de cambio de estado:', err));
+
+      // El aviso de Telegram de "pago aprobado" lo manda payments.service.ts
+      // directamente en el webhook (con más detalle: método de pago, etc).
+      // Si lo mandáramos también acá, llegarían dos mensajes por cada venta.
     }
 
     return savedOrder;
@@ -249,16 +304,37 @@ export class OrdersService {
   async findByIdRaw(orderId: string): Promise<Order | null> {
     return this.ordersRepo.findOne({
       where: { id: orderId },
-      relations: {
-        user: true,
-        address: true,
-        items: {
-          variant: {
-            product: true,
-          },
-        },
-      },
+      relations: { items: { variant: true }, address: true, user: true },
     });
+  }
+
+  /**
+   * Corre sola cada 10 minutos: cualquier pedido que quedó "pending" (nunca se
+   * pagó, ni se rechazó, ni se canceló) por más de ORDER_EXPIRATION_MINUTES,
+   * se marca como rechazado y se le devuelve el stock — para no dejar
+   * mercadería "reservada" para siempre por un pago que nunca se completó.
+   *
+   * OJO — caso borde conocido: si alguien paga justo después de que su pedido
+   * ya expiró acá, el webhook de Mercado Pago lo va a marcar "paid" igual,
+   * pero el stock ya se devolvió antes y no se vuelve a descontar. Con una
+   * ventana de 60 minutos esto debería ser rarísimo, pero si en algún momento
+   * ves un pedido pagado con stock "de más", es por este motivo.
+   */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async expireAbandonedOrders(): Promise<void> {
+    const cutoff = new Date(Date.now() - ORDER_EXPIRATION_MINUTES * 60 * 1000);
+
+    const abandoned = await this.ordersRepo.find({
+      where: { status: OrderStatus.PENDING, createdAt: LessThan(cutoff) },
+    });
+
+    for (const order of abandoned) {
+      await this.updateStatus(order.id, OrderStatus.REJECTED);
+    }
+
+    if (abandoned.length > 0) {
+      this.logger.log(`Se marcaron ${abandoned.length} pedido(s) abandonado(s) como rechazados.`);
+    }
   }
 
   /**

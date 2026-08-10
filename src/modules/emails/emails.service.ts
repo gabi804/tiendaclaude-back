@@ -6,6 +6,10 @@ import { orderConfirmationTemplate } from './templates/order-confirmation.templa
 import { orderStatusChangeTemplate } from './templates/order-status-change.template';
 import { passwordResetTemplate } from './templates/password-reset.template';
 
+// Si Gmail (u otro SMTP) no responde, que falle rápido en vez de colgar el
+// proceso que lo llamó durante varios minutos esperando un timeout por defecto.
+const SMTP_TIMEOUT_MS = 8000;
+
 @Injectable()
 export class EmailsService {
   private readonly logger = new Logger(EmailsService.name);
@@ -23,6 +27,9 @@ export class EmailsService {
           user: this.configService.get<string>('smtp.user'),
           pass: this.configService.get<string>('smtp.pass'),
         },
+        connectionTimeout: SMTP_TIMEOUT_MS,
+        greetingTimeout: SMTP_TIMEOUT_MS,
+        socketTimeout: SMTP_TIMEOUT_MS,
       });
     } else {
       this.logger.warn(

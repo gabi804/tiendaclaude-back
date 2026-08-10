@@ -169,14 +169,54 @@ export class PaymentsService {
       await this.ordersService.updateStatus(order.id, newOrderStatus);
     }
 
-    // 🚀 ACA AGREGAMOS: Notificación por Telegram solo cuando el pago se aprueba por primera vez
+    // 🚀 NOTIFICACIÓN COMPLETA POR TELEGRAM AL APROBAR EL PAGO
     if (mpStatus === 'approved' && previousPaymentStatus !== PaymentStatus.APPROVED) {
-      const message = 
+
+      // 1. Armamos el listado detallado de productos
+      const itemsList = order.items && order.items.length > 0
+        ? order.items.map((item, index) => {
+          const variantDesc = item.variantDesc ? ` (${item.variantDesc})` : '';
+          const sku = item.variant?.sku ?? 'Sin SKU';
+          return (
+            `  <b>${index + 1}. ${item.productName}</b>${variantDesc}\n` +
+            `     • SKU: <code>${sku}</code>\n` +
+            `     • Cantidad: ${item.quantity} u. | Precio unit: $${item.unitPrice}`
+          );
+        }).join('\n\n')
+        : '  • <i>Sin detalle de productos</i>';
+
+      // 2. Formateamos la dirección completa
+      const address = order.address;
+      const fullAddress = address
+        ? `${address.street} ${address.number}${address.floorApt ? ' ' + address.floorApt : ''}, ${address.city} (${address.province})`
+        : 'No especificada';
+
+      // 3. Formateamos la fecha en hora de Argentina
+      const formattedDate = new Date().toLocaleString('es-AR', {
+        timeZone: 'America/Argentina/Buenos_Aires',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      // 4. Armamos la plantilla HTML completa
+      const message =
         `🎉 <b>¡NUEVA VENTA APROBADA!</b>\n\n` +
-        `📦 <b>Pedido #:</b> <code>${order.id}</code>\n` +
-        `💵 <b>Monto:</b> $${payment.amount}\n` +
+        `📅 <b>Fecha:</b> ${formattedDate}\n` +
+        `📦 <b>Pedido #:</b> <code>${order.orderNumber ?? order.id}</code>\n` +
         `💳 <b>Método:</b> ${mpPayment.payment_method_id?.toUpperCase() ?? 'Mercado Pago'}\n` +
-        `👤 <b>Cliente ID:</b> <code>${order.user?.id ?? 'N/A'}</code>`;
+        `💰 <b>TOTAL:</b> $${payment.amount}\n\n` +
+
+        `👤 <b>DATOS DEL CLIENTE:</b>\n` +
+        `• <b>Nombre:</b> ${order.user?.name ?? 'Cliente'}\n` +
+        `• <b>Email:</b> ${order.user?.email ?? 'Sin Email'}\n` +
+        `• <b>Teléfono:</b> ${order.user?.phone ?? 'Sin Teléfono'}\n` +
+        `• <b>Dirección:</b> ${fullAddress}\n\n` +
+
+        `🛒 <b>PRODUCTOS COMPRADOS:</b>\n\n` +
+        `${itemsList}`;
 
       await this.sendTelegramNotification(message);
     }

@@ -21,6 +21,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { EmailsModule } from './modules/emails/emails.module';
 import { BannersModule } from './modules/banners/banners.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { ScheduleModule } from '@nestjs/schedule';
 
 @Module({
   imports: [
@@ -34,6 +35,8 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
     // auth (login/register/forgot-password) tienen un límite más estricto
     // propio, marcado con @Throttle en sus controllers.
     ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }]),
+    
+    ScheduleModule.forRoot(),
 
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],

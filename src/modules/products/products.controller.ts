@@ -28,9 +28,17 @@ export class ProductsController {
   constructor(private productsService: ProductsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Listar catálogo con filtros, búsqueda, orden y paginación' })
+  @ApiOperation({ summary: 'Listar catálogo público (solo productos activos), con filtros, orden y paginación' })
   findAll(@Query() query: QueryProductsDto) {
     return this.productsService.findAll(query);
+  }
+
+  @Get('admin/all')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(RoleName.ADMIN)
+  @ApiOperation({ summary: 'Listar productos en cualquier estado, búsqueda incluye SKU (admin)' })
+  findAllAdmin(@Query() query: QueryProductsDto) {
+    return this.productsService.findAllForAdmin(query);
   }
 
   @Get('slug/:slug')
