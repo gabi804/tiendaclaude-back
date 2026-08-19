@@ -9,11 +9,19 @@ export class WishlistService {
   constructor(
     @InjectRepository(Wishlist) private wishlistRepo: Repository<Wishlist>,
     @InjectRepository(Product) private productsRepo: Repository<Product>,
-  ) {}
+  ) { }
 
   findMine(userId: string): Promise<Wishlist[]> {
     return this.wishlistRepo.find({
       where: { user: { id: userId } },
+      relations: {
+        product: {
+          images: true,   // 👈 Carga las imágenes (para que se vea la foto)
+          variants: true, // 👈 Carga las variantes (para el botón "Agregar" y stock)
+          brand: true,    // 👈 Carga la marca (si la mostrás en la tarjeta)
+          category: true, // 👈 Carga la categoría
+        },
+      },
       order: { createdAt: 'DESC' },
     });
   }

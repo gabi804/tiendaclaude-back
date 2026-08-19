@@ -23,8 +23,8 @@ import { PaginatedResult } from '../../common/interfaces/paginated-result.interf
 // Tarifas planas de envío. En una siguiente iteración esto puede resolverse
 // dinámicamente contra un módulo de Shipping / API de un correo (ej. Andreani, Correo Argentino).
 const SHIPPING_RATES: Record<ShippingMethod, number> = {
-  [ShippingMethod.STANDARD]: 2500,
-  [ShippingMethod.EXPRESS]: 5500,
+  [ShippingMethod.STANDARD]: 0,
+  [ShippingMethod.EXPRESS]: 0,
 };
 
 // Minutos que un pedido puede quedar "pending" antes de considerarse abandonado.

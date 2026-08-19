@@ -14,12 +14,14 @@ import { CreateGuestOrderDto } from './dto/create-guest-order.dto';
 
 @ApiTags('orders')
 @Controller('orders')
-@UseGuards(JwtAuthGuard)
+// OJO: el guard NO va acá a nivel de clase — si no, "guest" (que tiene que ser
+// público) también quedaría exigiendo sesión, sin poder evitarlo por método.
 export class OrdersController {
-  constructor(private ordersService: OrdersService) { }
+  constructor(private ordersService: OrdersService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Crear pedido a partir del carrito actual (checkout)' })
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Crear pedido a partir del carrito actual (checkout con sesión iniciada)' })
   create(@CurrentUser() user: User, @Body() dto: CreateOrderDto) {
     return this.ordersService.createFromCart(user.id, dto);
   }
@@ -34,12 +36,14 @@ export class OrdersController {
   }
 
   @Get()
+  @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Listar mis pedidos' })
   findMine(@CurrentUser() user: User, @Query() query: QueryOrdersDto) {
     return this.ordersService.findMine(user.id, query);
   }
 
   @Get(':id')
+  @UseGuards(JwtAuthGuard)
   @ApiOperation({ summary: 'Detalle de uno de mis pedidos' })
   findOne(@CurrentUser() user: User, @Param('id') id: string) {
     return this.ordersService.findOneForUser(user.id, id);
@@ -48,7 +52,7 @@ export class OrdersController {
   // ---------- Administración ----------
 
   @Get('admin/all')
-  @UseGuards(RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(RoleName.ADMIN)
   @ApiOperation({ summary: 'Listar todos los pedidos, con filtro por estado (admin)' })
   findAllAdmin(@Query() query: QueryOrdersDto) {
@@ -56,7 +60,7 @@ export class OrdersController {
   }
 
   @Get('admin/:id')
-  @UseGuards(RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(RoleName.ADMIN)
   @ApiOperation({ summary: 'Detalle de cualquier pedido (admin)' })
   findOneAdmin(@Param('id') id: string) {
@@ -64,7 +68,7 @@ export class OrdersController {
   }
 
   @Patch('admin/:id/status')
-  @UseGuards(RolesGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(RoleName.ADMIN)
   @ApiOperation({ summary: 'Actualizar estado y/o tracking de un pedido (admin)' })
   updateStatus(@Param('id') id: string, @Body() dto: UpdateOrderStatusDto) {
